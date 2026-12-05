@@ -301,6 +301,78 @@ def collect_cnn():
                        "dates": d, "close": [byday[x] for x in d]}}, []
 
 
+# ---------------- 이벤트 캘린더: 실제 발표 일정만 (예상치는 무료 공식 소스가 없어 수집하지 않음) ----------------
+CAL = []
+# (FRED release_id, 이벤트명, 직전값을 읽을 시리즈 key, 단위 표기, 중요도)
+CAL_RELEASES = [
+    (10, "미국 CPI (YoY)", "us_cpi", "%", 3),
+    (50, "미국 고용보고서 (비농업 고용 증감)", "us_nfp", "천명", 3),
+    (9, "미국 소매판매 (MoM)", "us_retail", "%", 2),
+    (54, "미국 개인소득·지출 / 근원PCE (YoY)", "us_pce", "%", 3),
+    (53, "미국 GDP (QoQ 연율)", "us_gdp", "%", 3),
+]
+
+
+def _fmt_val(series, key, unit):
+    sr = (series or {}).get(key)
+    if not sr or not sr.get("close"):
+        return None, None
+    v, d = sr["close"], sr["dates"]
+    f = (lambda x: f"{x:+,.0f}{unit}") if unit == "천명" else (lambda x: f"{x:.1f}{unit}")
+    return f"{f(v[-1])} ({d[-1][:7]})", (f"{f(v[-2])} ({d[-2][:7]})" if len(v) > 1 else None)
+
+
+def collect_calendar(series):
+    import re
+    import requests
+    today = datetime.now().date()
+    horizon = today + timedelta(days=60)
+    CAL.clear()
+    failed = []
+    key = os.environ["FRED_API_KEY"]
+    for rid, name, skey, unit, imp in CAL_RELEASES:
+        try:
+            j = http_json("https://api.stlouisfed.org/fred/release/dates",
+                          dict(release_id=rid, api_key=key, file_type="json", realtime_start=today.isoformat(),
+                               realtime_end="9999-12-31", include_release_dates_with_no_data="true", sort_order="asc", limit=10))
+            prev, prev2 = _fmt_val(series, skey, unit)
+            for x in j.get("release_dates", []):
+                if today <= datetime.strptime(x["date"], "%Y-%m-%d").date() <= horizon:
+                    CAL.append({"date": x["date"], "country": "US", "name": name, "prev": prev, "prev2": prev2,
+                                "forecast": None, "imp": imp, "src": "FRED"})
+        except Exception as e:
+            failed.append(f"{name}: {type(e).__name__}")
+    try:  # FOMC: 연준 공식 일정 페이지
+        h = {"User-Agent": "Mozilla/5.0"}
+        t = requests.get("https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm", headers=h, timeout=40).text
+        i = t.find(f"{today.year} FOMC Meetings")
+        j = t.find(f"{today.year - 1} FOMC Meetings", i)
+        seg = t[i:j if j > i else None]
+        mons = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+        meets = []
+        for m, a, b in re.findall(r'<strong>(\w+)</strong></div>\s*<div class="[^"]*fomc-meeting__date[^"]*">(\d+)(?:-(\d+))?', seg):
+            if m in mons:
+                meets.append(datetime(today.year, mons.index(m) + 1, int(b or a)).date())
+        pol = (series or {}).get("polUS")
+        for n, d in enumerate(meets):
+            if today <= d <= horizon:
+                prev = prev2 = None
+                if pol:
+                    prev = f"{pol['close'][-1]:.2f}% (상단)"
+                    if n > 0:  # 직전 회의 결정일 시점의 상단 금리
+                        pd_ = meets[n - 1].isoformat()
+                        k = max((q for q, dt in enumerate(pol["dates"]) if dt <= pd_), default=None)
+                        prev2 = f"{pol['close'][k]:.2f}% (상단)" if k is not None else None
+                CAL.append({"date": d.isoformat(), "country": "US", "name": "FOMC 금리결정", "prev": prev, "prev2": prev2,
+                            "forecast": None, "imp": 3, "src": "Federal Reserve"})
+        if not meets:
+            raise ValueError("FOMC 일정 파싱 실패")
+    except Exception as e:
+        failed.append(f"FOMC: {type(e).__name__}")
+    CAL.sort(key=lambda c: c["date"])
+    return {}, failed
+
+
 # ---------------- 소스: KRX (다음 단계) ----------------
 SNAP = {}  # 표/요약용 스냅샷 (collect_krx 가 채움)
 
@@ -464,6 +536,8 @@ def main():
     run("krx", collect_krx, ("KRX_ID", "KRX_PW"))
     run("freesis", collect_freesis)
     run("cnn", collect_cnn)
+    run("calendar", lambda: collect_calendar({**(prev or {}).get("series", {}), **out["series"]}), ("FRED_API_KEY",))
+    out["calendar"] = list(CAL) if CAL else (prev or {}).get("calendar", [])
 
     out["snapshot"] = dict(SNAP) if SNAP else (prev or {}).get("snapshot", {})
     # 이번에 수집 실패한 시리즈는 이전 값을 유지하되 stale 로 표시 (일시 장애로 화면이 비는 것을 방지)

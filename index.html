@@ -271,7 +271,7 @@ footer{color:var(--dim);font-size:11.5px;text-align:center;padding:20px}
 
 <section id="cal">
   <h2>이벤트 캘린더 · Calendar</h2>
-  <div class="panel"><div class="tw"><table class="cal" id="calTable"></table></div></div>
+  <div class="panel"><div class="tw"><table class="cal" id="calTable"></table></div><div class="note" style="margin:8px 0 0">발표 일정은 FRED·연준 공식 일정 기준(향후 60일), 직전·그 이전 값은 최근 발표 실제값입니다. <b>예상치는 신뢰할 수 있는 무료 소스가 없어 표시하지 않습니다(-).</b> 한국 지표 일정은 아직 포함되지 않았습니다.</div></div>
 </section>
 </main>
 <footer><b>실데이터</b> 태그는 yfinance 등에서 수집한 값(지연·오차 가능), <b>샘플</b> 태그는 UI 검증용 난수 데이터입니다. <b>일부 실데이터 ⓘ</b> 태그는 마우스를 올리면 그 패널에서 구체적으로 어떤 항목이 샘플/N/A인지 보여줍니다. 티커의 * 표시는 샘플 값입니다. 투자 판단 자료로 사용하지 마세요.</footer>
@@ -564,8 +564,9 @@ $('#macroCards').innerHTML=M.map(([n,k,d,u])=>{const r=k&&DATA.series[k];
  const c=r.close,v=c[c.length-1],p=c[c.length-2],dd=v-p;
  return `<div class="stat"><div class="n"><span>${n}</span></div><div class="v">${fmt(v,d)}<small>${u}</small></div><div class="ch ${cls(dd)}">${arrow(dd)} ${sgn(dd,d)} <span class="flat">(직전 ${fmt(p,d)})</span></div><div class="sub">기준 ${r.dates[r.dates.length-1]}</div>${spark(c.slice(-24),'var(--c1)')}</div>`}).join('')}
 /* ============ 캘린더 ============ */
-const cal=[['11-10','🇺🇸','미국 10월 CPI (YoY)','2.9%','3.0%','3.0%',3],['11-10','🇰🇷','한국 10월 실업률','2.9%','2.8%','2.9%',2],['11-12','🇺🇸','연준 의장 연설','-','-','-',3],['11-14','🇺🇸','10월 소매판매 (MoM)','0.3%','0.5%','0.4%',2],['11-18','🇰🇷','10월 수출입동향(1~15일)','-','-','-',2],['11-21','🇺🇸','미시간 소비자심리 확정치','68.2','70.1','69.0',1],['11-27','🇰🇷','한국은행 금융통화위원회','2.50%','2.50%','2.50% 동결',3],['11-26','🇺🇸','3분기 GDP · 근원 PCE','2.4%','3.0%','2.4%',3],['12-01','🇰🇷','11월 수출 / 🇺🇸 ISM 제조업','-','-','-',3],['12-09','🇺🇸','FOMC 금리결정','3.75%','3.75%','3.50% 인하 예상',3]];
-$('#calTable').innerHTML=`<thead><tr><th>일자</th><th>국가</th><th>이벤트</th><th>직전</th><th>이전 주기</th><th>예상</th><th>중요도</th></tr></thead><tbody>${cal.map(c=>`<tr><td>${c[0]}</td><td>${c[1]}</td><td>${c[2]}</td><td>${c[3]}</td><td>${c[4]}</td><td>${c[5]}</td><td class="dots">${'●'.repeat(c[6])}<span style="color:#2a3746">${'●'.repeat(3-c[6])}</span></td></tr>`).join('')}</tbody>`;
+const CAL=(DATA.calendar||[]).filter(c=>c.date>=ds(new Date(Date.now()+9*3600e3-3*864e5)).slice(0,10));
+const FLAG={US:'🇺🇸',KR:'🇰🇷'};
+$('#calTable').innerHTML=`<thead><tr><th>일자</th><th>국가</th><th>이벤트</th><th>직전 발표</th><th>그 이전</th><th>예상</th><th>중요도</th><th>출처</th></tr></thead><tbody>${CAL.length?CAL.map(c=>`<tr><td>${c.date.slice(5)}</td><td>${FLAG[c.country]||c.country}</td><td>${c.name}</td><td>${c.prev||'-'}</td><td>${c.prev2||'-'}</td><td style="color:var(--mute)">${c.forecast||'-'}</td><td class="dots">${'●'.repeat(c.imp)}<span style="color:#2a3746">${'●'.repeat(3-c.imp)}</span></td><td style="color:var(--mute)">${c.src||''}</td></tr>`).join(''):'<tr><td colspan="8" style="color:var(--mute);text-align:center">표시할 일정 데이터가 없습니다 (수집 실패 또는 예정 없음)</td></tr>'}</tbody>`;
 
 /* ============ 차트 렌더 ============ */
 function renderCharts(){
